@@ -123,8 +123,8 @@ pub const ORIGINATOR: &str = "codex_cli_rs";
 /// 官方客户端版本号，随 `User-Agent` 与 `x-codex-*` 一起报给上游。
 ///
 /// 落后不致命——真实用户升级也有先后——但落得太多就成了「一个几个月没升级过的客户端在
-/// 不停发请求」。取最近一次核对过的发行版（`@openai/codex` 0.159.2，npm `latest`，
-/// 2026-09-30 核对）。
+/// 不停发请求」。取最近一次核对过的发行版（`@openai/codex` 0.162.1，npm `latest`，
+/// 2026-10-15 核对）。
 ///
 /// **它还决定上游给出的模型清单**：[`MODELS_PATH`] 要求带 `client_version` 查询参数，
 /// 上游按它裁剪返回哪些模型——实测报 `0.98.0` 只回 3 个（`gpt-5.4`/`gpt-5.4-mini`/
@@ -144,9 +144,9 @@ pub const ORIGINATOR: &str = "codex_cli_rs";
 /// ```
 ///
 /// 也就是说它报的正是客户端自己的包版本，与 UA 里那一段同源。coban 这边两处都取这个常量，
-/// 拼出来的身份才自洽——UA 说 0.159.2 而 `version` 说别的（或干脆不带），是没有哪个真实
+/// 拼出来的身份才自洽——UA 说 0.162.1 而 `version` 说别的（或干脆不带），是没有哪个真实
 /// 客户端会产生的形态。
-pub const CODEX_VERSION: &str = "0.159.2";
+pub const CODEX_VERSION: &str = "0.162.1";
 
 /// 官方客户端 `User-Agent` 的固定前缀（[`ORIGINATOR`] 加一个斜杠）。
 ///
