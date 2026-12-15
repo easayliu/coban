@@ -111,7 +111,8 @@ pub async fn run(
         .route("/auth/state", get(auth::state))
         .route("/auth/login", post(auth::login))
         .route("/auth/setup", post(auth::setup))
-        .route("/ratio_config", get(ratio_config));
+        .route("/ratio_config", get(ratio_config))
+        .route("/pricing", get(pricing));
 
     // 需管理鉴权的接口（未设密码时中间件放行）。
     let protected = Router::new()
@@ -1508,6 +1509,19 @@ async fn ratio_config() -> Json<serde_json::Value> {
         "success": true,
         "message": "",
         "data": crate::pricing::ratio_config(),
+    }))
+}
+
+/// 同一份价目表的另一种形状（`GET /api/pricing`），new-api「同步上游倍率」**默认**拉的就是它。
+///
+/// 没有这条时请求会落到 SPA 首页，new-api 那头报 `invalid character '<' looking for beginning
+/// of value`。与 [`ratio_config`] 一样公开、不鉴权，信封也一样；形状见
+/// [`crate::pricing::pricing_list`]。
+async fn pricing() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "success": true,
+        "message": "",
+        "data": crate::pricing::pricing_list(),
     }))
 }
 

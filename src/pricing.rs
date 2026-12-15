@@ -259,6 +259,49 @@ pub fn ratio_config() -> serde_json::Value {
     })
 }
 
+/// 同一份价目表，翻成 new-api 自己 `GET /api/pricing` 的形状（`model/pricing.go` 的 `Pricing`
+/// 列表）。
+///
+/// new-api「同步上游倍率」的**默认端点就是 `/api/pricing`**（`controller/ratio_sync.go` 的
+/// `defaultEndpoint`），管理员加 coban 当上游时不改端点，拉的就是这条；以前 coban 只有
+/// `/api/ratio_config`，这条落到管理界面的 SPA 首页上，那头报的是
+/// `invalid character '<' looking for beginning of value`。
+///
+/// 与 [`ratio_config`] 同源，只换形状：
+///
+/// - 每个模型一项，`quota_type` 0（按量），三个倍率同 [`ratio_config`]；
+/// - 有长档的再带 `billing_mode` = `tiered_expr` 与 `billing_expr`。**注意 new-api 解析 type2 时
+///   遇到表达式项就只收表达式、跳过倍率**（`ratio_sync.go` 里那个 `continue`），与它自己导出
+///   的口径一致；想只同步倍率的管理员可以把端点改成 `/api/ratio_config`。
+/// - `owner_by` / `enable_groups` / `supported_endpoint_types` 同步时不看，填上是为了与 new-api
+///   自己的输出同形，别的消费方（模型广场之类）也能直接认。
+pub fn pricing_list() -> serde_json::Value {
+    let mut items: Vec<serde_json::Value> = PRICES
+        .iter()
+        .map(|(name, p)| {
+            let r = p.standard;
+            let mut item = serde_json::json!({
+                "model_name": name,
+                "quota_type": 0,
+                "model_ratio": r.input / NEWAPI_RATIO_BASE_USD_PER_1M,
+                "model_price": 0.0,
+                "owner_by": "openai",
+                "completion_ratio": r.output / r.input,
+                "cache_ratio": r.cached_input / r.input,
+                "enable_groups": ["default"],
+                "supported_endpoint_types": ["openai-response"],
+            });
+            if p.long.is_some() {
+                item["billing_mode"] = NEWAPI_BILLING_MODE_TIERED.into();
+                item["billing_expr"] = billing_expr(p).into();
+            }
+            item
+        })
+        .collect();
+    items.sort_by(|a, b| a["model_name"].as_str().cmp(&b["model_name"].as_str()));
+    serde_json::Value::Array(items)
+}
+
 /// new-api 里「按表达式计费」这个模式的名字（`setting/billing_setting/tiered_billing.go`）。
 const NEWAPI_BILLING_MODE_TIERED: &str = "tiered_expr";
 
@@ -579,6 +622,28 @@ mod tests {
         }
         // 按次计费那张是空的，但键要在。
         assert!(v["model_price"].as_object().is_some_and(|m| m.is_empty()));
+    }
+
+    /// `/api/pricing` 那份与 `/api/ratio_config` 必须是同一组数：每个模型一项、倍率逐项相等，
+    /// 表达式只出现在有长档的模型上且字面一致。两份各算各的话，迟早有一份跟不上价目表。
+    #[test]
+    fn pricing_list_matches_ratio_config() {
+        let list = pricing_list();
+        let list = list.as_array().unwrap();
+        let cfg = ratio_config();
+        assert_eq!(list.len(), PRICES.len());
+        for item in list {
+            let name = item["model_name"].as_str().unwrap();
+            assert_eq!(item["quota_type"], 0, "{name}");
+            for key in ["model_ratio", "completion_ratio", "cache_ratio"] {
+                assert_eq!(item[key].as_f64(), cfg[key][name].as_f64(), "{key}[{name}]");
+            }
+            assert_eq!(item.get("billing_mode"), cfg["billing_mode"].get(name), "{name}");
+            assert_eq!(item.get("billing_expr"), cfg["billing_expr"].get(name), "{name}");
+        }
+        // 排过序，输出稳定。
+        let names: Vec<_> = list.iter().map(|i| i["model_name"].as_str().unwrap()).collect();
+        assert!(names.windows(2).all(|w| w[0] < w[1]));
     }
 
     /// 表达式是照抄价格，不是换算倍率：系数就是 $/1M，阈值就是 272000，且只有有长档的模型才导。
