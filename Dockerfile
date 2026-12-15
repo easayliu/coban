@@ -40,10 +40,20 @@ RUN mkdir -p src && echo 'fn main() {}' > src/main.rs \
 COPY src ./src
 # rust-embed 在编译期读取 admin-ui/dist（相对 crate 根 /app）。
 COPY --from=frontend /app/admin-ui/dist ./admin-ui/dist
-# 先删掉空 main 留下的产物：crate 名没变，不删的话有让 cargo 误判为「已是最新」的余地，
-# 那会把一个空壳二进制打进镜像（起来就是 CMD 立刻退出，且不报错）。
-RUN rm -f target/release/coban target/release/deps/coban-* \
-    && cargo build --release
+# 必须逼 cargo 重编本 crate：crate 名没变，而 COPY 进来的 src 的 mtime 取自 checkout，
+# **早于**上面空 main 的构建，cargo 按 mtime 判新旧就会认为「已是最新」，把空壳二进制打进
+# 镜像（起来就是 CMD 立刻退出，一行日志都没有）。v0.2.52 就这样出过事。
+#
+#   - **cargo clean -p**：让 cargo 自己删本 crate 的产物与指纹。以前是手写
+#     `rm target/release/deps/coban-*`，结果 `rust:1` 浮动标签换了工具链、产物布局一变，
+#     rm 落空，空壳照样被当成最新——路径写死在这里迟早会再过期。
+#   - **touch**：再把源码 mtime 刷到现在，两手都不靠对方。
+#   - **--version 校验**：空 main 不认这个参数也不输出版本号，真二进制会输出
+#     `coban <版本>`；对不上就让构建直接失败，而不是推一个起不来的镜像。
+RUN cargo clean --release -p coban \
+    && find src -type f -exec touch {} + \
+    && cargo build --release \
+    && ./target/release/coban --version | grep -q '^coban [0-9]'
 
 # ---------- 运行时 ----------
 FROM debian:bookworm-slim
